@@ -19,12 +19,14 @@ The standard path writes every distance to GPU memory, then reads the table back
 
 ## What explains the speedup gap?
 
-- **The baseline accounts for most of it.** The authors’ Torch fallback took **67.38 ms** here versus **122.5 ms** in the paper. Even pairing my baseline with the paper’s **5.8 ms** FlashAssign time would give only **11.6×**.
-- **CUDA and kernel tuning recovered part of the gap.** Matching the paper’s CUDA version moved the ratio from **8.6× to 9.01×**. A separate 54-setting sweep brought FlashAssign down to **6.19 ms**, close to the paper’s kernel time, and raised the ratio to **10.89×**.
-- **Where could the extra 55 ms in the paper’s baseline come from?** With the original Figure 4 script unavailable, I’d test three possibilities:
-  - **Precision.** My Torch path stores the scores in FP16. If an intermediate were promoted to FP32, one full table would grow from **16 GiB to 32 GiB**, doubling the bytes moved per pass over that buffer.
-  - **Kernel and memory traffic.** Did the baseline use the same cuBLAS matmul and separate PyTorch distance and `argmin` operations? An extra full-table copy or a different reduction kernel could change the timing even with FP16 throughout.
-  - **Timing scope.** I precompute point norms and time warmed-up iterations with CUDA events. I’d profile the matmul, distance arithmetic, and `argmin` separately, then check how much including setup changes the result.
+- **The baseline timing drives most of the ratio gap.** The authors’ Torch fallback took **67.38 ms** here versus **122.5 ms** in the paper. Pairing my baseline with the paper’s **5.8 ms** FlashAssign time would still give **11.6×**.
+- **The FlashAssign timing is closer.** The headline ratio was **8.6×** on CUDA 13.2 and **9.01×** on CUDA 12.8. On CUDA 12.8, a separate 54-setting sweep brought FlashAssign to **6.19 ms**, close to the paper’s **5.8 ms**, and the ratio to **10.89×**.
+
+The original Figure 4 script wasn’t available. A few implementation details could contribute to the roughly **55 ms** baseline difference.
+
+- **Score-buffer precision.** My Torch path stores scores in FP16. An FP32 intermediate at the headline shape would be **32 GiB instead of 16 GiB**, doubling the bytes moved per full pass over that buffer.
+- **Kernel and memory traffic.** Even with FP16 storage, an extra full-table copy would add GPU memory traffic. A different matmul or `argmin` kernel could also change how quickly the table is written or reduced.
+- **Timing scope.** My CUDA events bracket warmed-up assignment calls with point norms already computed. A timing window that includes point-norm computation, input preparation, or cold-start work could yield a higher number.
 
 [Timing breakdown and counterfactuals](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Benchmark setup and limitations](REPORT.md#8-method-deviations-and-limitations)
 

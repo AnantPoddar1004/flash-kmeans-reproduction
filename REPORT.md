@@ -195,8 +195,14 @@ shapes and CUDA 12.8 stack, exhaustive retuning beat the proposed no-search conf
 4. Against our measured baseline, reaching **21.2×** would require FlashAssign at approximately
    **3.2 ms**, about **1.9× faster** than the authors' exhaustive search achieved here.
 
-The primary verdict does not depend on the supplemental arm: with the paper's proposed no-search
-path, the measured headline speedup is **9.01× versus 21.2× claimed**.
+The primary no-search run measured **9.01× versus 21.2×** in the paper.
+
+The timing breakdown shows where the ratio diverges. The original Figure 4 script is unavailable,
+so the baseline implementation details remain uncertain. A full-size FP32 intermediate would
+double the bytes moved per pass over that buffer compared with FP16. Even at FP16, an additional
+table copy would add GPU memory traffic, and a different matmul or `argmin` kernel could affect
+latency. A timing window that includes setup could also produce a higher baseline figure than the
+warmed-up CUDA-event measurements here.
 
 ---
 
