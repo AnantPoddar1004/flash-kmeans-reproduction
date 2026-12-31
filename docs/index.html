@@ -68,6 +68,17 @@
   .tag.bad{background:var(--bad);color:#fff}.tag.ok{background:var(--good);color:#fff}
   .shared-result{margin-top:11px;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:10px;padding:8px 12px;text-align:center;font-size:.84rem;font-weight:750}
   footer{margin-top:13px;border-top:1px solid var(--line);padding-top:8px;color:var(--sub);font-size:.73rem}
+  #timings{margin-top:22px;padding:18px;font-size:.85rem}
+  #timings h2{font-size:1.22rem}
+  .timing-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:18px;margin:16px 0}
+  #timings label{display:block;font-weight:700}
+  #timings select{display:block;width:100%;font:inherit;font-weight:500;background:white;color:var(--ink);border:1px solid #cbd5e1;border-radius:7px;padding:7px;margin:4px 0}
+  .track{background:#f1f5f9;border-radius:6px;margin:7px 0 12px}
+  .track div{height:9px;border-radius:6px;background:var(--paper)}
+  .track:last-child div{background:var(--good)}
+  .ratio{background:#eef4ff;padding:16px;border-radius:10px;color:#1e40af}
+  .ratio strong{display:block;font-size:2rem}
+  .ratio p{color:var(--ink);margin:8px 0 0}
 </style>
 <meta property="og:title" content="FlashAssign: Faster K-Means Without the Giant Distance Table"><meta property="og:description" content="FlashAssign: faster k-means without the giant table"></head>
 <body>
@@ -75,7 +86,7 @@
 <header>
   <h1>FlashAssign: Faster K-Means Without the Giant Distance Table</h1>
   <p class="sub"><b>Same distance calculations. Different memory traffic.</b> Compare storing every score with keeping only the nearest centroid so far.</p>
-  <p class="sub"><a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction">GitHub repository</a> · <a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction/blob/main/REPORT.md#5-where-the-headline-discrepancy-comes-from">Benchmark analysis</a></p>
+  <p class="sub"><a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction">GitHub repository</a> · <a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction/blob/main/REPORT.md#5-where-the-headline-discrepancy-comes-from">Benchmark analysis</a> · <a href="#timings">Compare speedups ↓</a></p>
 </header>
 
 <div class="ctl">
@@ -141,6 +152,52 @@
 
 <div class="shared-result" id="shared-result">Same X, C → same output a[N] after either pipeline</div>
 <footer>Schematic: 12×12 cells and 12 scores shown; counters use the selected N and K. fp16 scores = 2 B, d = 128. Bars share a linear scale. RTT means HBM write → read-back, not network. Race durations are a time-warped illustration of the measured total ratio, not a new benchmark.</footer>
+<section id="timings" class="panel">
+  <h2>Why did 21.2× become 9.01×?</h2>
+  <p class="desc">Speedup divides standard assignment time by FlashAssign time. Try changing just the baseline while keeping FlashAssign at the paper’s 5.8 ms.</p>
+  <p class="scope-note">Fixed H200 workload · 1,048,576 points · 8,192 centroids · 128 features · independent of the sliders above</p>
+  <div class="timing-grid">
+    <div>
+      <label>Standard assignment
+        <select id="standard-time"><option value="122.5">Paper · 122.5 ms</option><option value="67.38">Reconstructed · 67.38 ms</option></select>
+      </label>
+      <div class="track"><div></div></div>
+      <label>FlashAssign
+        <select id="flash-time"><option value="5.8">Paper · 5.8 ms</option><option value="7.48">Reproduction · 7.48 ms</option><option value="6.19">Tuned · 6.19 ms</option></select>
+      </label>
+      <div class="track"><div></div></div>
+    </div>
+    <div class="ratio" aria-live="polite"><b id="source"></b><strong id="factor"></strong><span id="calc"></span><p id="explain"></p></div>
+  </div>
+  <p class="desc">After testing 54 configurations, FlashAssign came within 7% of the published latency. The reconstructed baseline took about 45% less time than reported. The original Figure 4 script was unavailable, so the cause of that difference remains open.</p>
+  <a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction/blob/main/REPORT.md#5-where-the-headline-discrepancy-comes-from">Explore the timing breakdown →</a>
+</section>
+<script>
+(() => {
+  const panel = document.querySelector('#timings');
+  const [standard, flash] = panel.querySelectorAll('select');
+  const cases = [
+    ['Published', '21.2', 'The paper reports 21.2×. Its rounded times give 21.12×.'],
+    ['Hypothetical', '16.38', 'This pairs the published baseline with the default kernel time from the reproduction.'],
+    ['Hypothetical', '19.79', 'With the published baseline, the tuned kernel would approach the reported speedup.'],
+    ['Hypothetical', '11.62', 'Even matching the published kernel time would leave a substantial gap with this faster baseline.'],
+    ['Measured', '9.01', 'Both timings come from the primary CUDA 12.8 run with the default kernel settings.'],
+    ['Measured after tuning', '10.89', 'Tuning reduced kernel time from 7.48 to 6.19 ms with the same baseline.']
+  ];
+  function render() {
+    const i = standard.selectedIndex * 3 + flash.selectedIndex;
+    const [source, factor, explain] = cases[i];
+    const times = [standard.value, flash.value];
+    panel.querySelectorAll('.track div').forEach((bar,j) => bar.style.width = (100 * times[j] / 122.5) + '%');
+    panel.querySelector('#source').textContent = source;
+    panel.querySelector('#factor').textContent = factor + '×';
+    panel.querySelector('#calc').textContent = times.join(' ms ÷ ') + ' ms';
+    panel.querySelector('#explain').textContent = explain;
+  }
+  panel.addEventListener('change', render);
+  render();
+})();
+</script>
 </main>
 
 <script>
