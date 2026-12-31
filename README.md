@@ -2,18 +2,20 @@
 
 [Technical report](REPORT.md) · [Interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/) · [Benchmark code](fig4_repro.py) · [Results](results.json)
 
-How much faster is exact k-means assignment if the GPU never writes the full point–centroid distance table? I tested the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https://arxiv.org/html/2603.09229v2) on an NVIDIA H200. In the headline benchmark, FlashAssign ran **9.01× faster than the standard path**, compared with **21.2×** in the paper. The memory savings held up, and all assignments I checked matched an independent FP32 reference.
+I reproduced the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https://arxiv.org/html/2603.09229v2) on the same GPU model and CUDA version used in the paper (H200, CUDA 12.8). FlashAssign cut peak allocation sharply, and every assignment I checked matched an independent FP32 reference. Across six shapes I measured **7.73–9.48×** speedups versus the reported **17.5–21.2×**.
 
 | Headline case | Standard assignment | FlashAssign |
 | --- | ---: | ---: |
 | Mean latency | 67.38 ms | 7.48 ms |
 | Peak GPU allocation | 64.29 GB | 0.30 GB |
 
-The result covers one batch of 1,048,576 points and 8,192 centroids, with 128 features and FP16 inputs. Across all six shapes, the measured speedups were 7.73–9.48×. [Primary measurements](results.json)
+The result covers one batch of 1,048,576 points and 8,192 centroids, with 128 features and FP16 inputs. [Primary measurements](results.json)
 
-## Why it saves memory
+## Why I picked this paper
 
-The standard path writes every distance to GPU memory, then reads the table back to find each row’s minimum. FlashAssign computes distances in tiles and keeps only the nearest centroid seen so far for each point. Both paths evaluate the distances. The difference is how much intermediate data moves through GPU memory.
+I picked FlashAssign because it makes a familiar space-complexity idea tangible on a GPU. When the next operation only needs a minimum, keeping a running minimum can save both storage and the time spent moving data. The same idea applies to other GPU workloads that reduce large intermediate results.
+
+The explainer puts both paths side by side. The standard path writes the full distance table to GPU memory and reads it back for `argmin`. FlashAssign computes the same distances in tiles, keeping each point’s best distance and centroid ID on chip as it goes. The animation shows where the memory traffic goes away and how both paths arrive at the same assignments.
 
 [![Preview of the interactive comparison: a full distance table versus a running nearest centroid](assets/flashassign-preview.svg)](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)
 
