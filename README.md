@@ -21,7 +21,10 @@ The standard path writes every distance to GPU memory, then reads the table back
 
 - **The baseline accounts for most of it.** The authors’ Torch fallback took **67.38 ms** here versus **122.5 ms** in the paper. Even pairing my baseline with the paper’s **5.8 ms** FlashAssign time would give only **11.6×**.
 - **CUDA and kernel tuning recovered part of the gap.** Matching the paper’s CUDA version moved the ratio from **8.6× to 9.01×**. A separate 54-setting sweep brought FlashAssign down to **6.19 ms**, close to the paper’s kernel time, and raised the ratio to **10.89×**.
-- **The cause of the baseline timing difference is still open.** The original Figure 4 script was unavailable, so I reconstructed the baseline from the authors’ published fallback. Matching the GPU and CUDA version leaves the exact baseline code path and timing procedure unverified.
+- **Where could the extra 55 ms in the paper’s baseline come from?** With the original Figure 4 script unavailable, I’d test three possibilities:
+  - **Precision.** My Torch path stores the scores in FP16. If an intermediate were promoted to FP32, one full table would grow from **16 GiB to 32 GiB**, doubling the bytes moved per pass over that buffer.
+  - **Kernel and memory traffic.** Did the baseline use the same cuBLAS matmul and separate PyTorch distance and `argmin` operations? An extra full-table copy or a different reduction kernel could change the timing even with FP16 throughout.
+  - **Timing scope.** I precompute point norms and time warmed-up iterations with CUDA events. I’d profile the matmul, distance arithmetic, and `argmin` separately, then check how much including setup changes the result.
 
 [Timing breakdown and counterfactuals](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Benchmark setup and limitations](REPORT.md#8-method-deviations-and-limitations)
 
