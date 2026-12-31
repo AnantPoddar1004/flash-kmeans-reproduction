@@ -1,6 +1,6 @@
 # Flash-KMeans · Benchmarking FlashAssign
 
-[Technical report](REPORT.md) · [Interactive explainer](https://neurips-2026-mlintern-repro-neurips26-explainer-176474d.static.hf.space/) · [Benchmark code](fig4_repro.py) · [Results](results.json)
+[Technical report](REPORT.md) · [Interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/) · [Benchmark code](fig4_repro.py) · [Results](results.json)
 
 How much faster is exact k-means assignment if the GPU never writes the full point–centroid distance table? I tested the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https://arxiv.org/html/2603.09229v2) on an NVIDIA H200. In the headline benchmark, FlashAssign ran **9.01× faster than the standard path**, compared with **21.2×** in the paper. The memory savings held up, and all assignments I checked matched an independent FP32 reference.
 
@@ -15,11 +15,15 @@ The result covers one batch of 1,048,576 points and 8,192 centroids, with 128 fe
 
 The standard path writes every distance to GPU memory, then reads the table back to find each row’s minimum. FlashAssign computes distances in tiles and keeps only the nearest centroid seen so far for each point. Both paths evaluate the distances. The difference is how much intermediate data moves through GPU memory.
 
-[![Preview of the interactive comparison: a full distance table versus a running nearest centroid](assets/flashassign-preview.svg)](https://neurips-2026-mlintern-repro-neurips26-explainer-176474d.static.hf.space/)
+[![Preview of the interactive comparison: a full distance table versus a running nearest centroid](assets/flashassign-preview.svg)](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)
 
-## How I checked the result
+## What explains the speedup gap?
 
-I reconstructed the standard path from the authors’ released Torch fallback and used their proposed hardware-derived settings for FlashAssign. Both paths used the same seeded inputs, 10 warm-ups, and 20 CUDA-event timings. I reran the benchmark on CUDA 12.8 after the first CUDA 13.2 runs showed a gap, then checked exhaustive retuning separately. Retuning improved the headline ratio to **10.89×**. The paper does not specify the configuration used for that plot, and the original plotting script was unavailable. Correctness was checked on bounded subsets. The benchmark covers assignment only.
+- **The baseline accounts for most of it.** The authors’ Torch fallback took **67.38 ms** here versus **122.5 ms** in the paper. Even pairing my baseline with the paper’s **5.8 ms** FlashAssign time would give only **11.6×**.
+- **CUDA and kernel tuning recovered part of the gap.** Matching the paper’s CUDA version moved the ratio from **8.6× to 9.01×**. A separate 54-setting sweep brought FlashAssign down to **6.19 ms**, close to the paper’s kernel time, and raised the ratio to **10.89×**.
+- **The cause of the baseline timing difference is still open.** The original Figure 4 script was unavailable, so I reconstructed the baseline from the authors’ published fallback. Matching the GPU and CUDA version leaves the exact baseline code path and timing procedure unverified.
+
+[Timing breakdown and counterfactuals](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Benchmark setup and limitations](REPORT.md#8-method-deviations-and-limitations)
 
 This was a Reproduce with ML Intern hackathon project. I used Hugging Face ML Intern to help develop and debug the benchmark, and directed checks on the baseline, CUDA version, and kernel configuration. [Experiment traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace) · [Run log](modal_run.log)
 

@@ -7,7 +7,7 @@
 
 **Paper:** [Flash-KMeans: Fast and Memory-Efficient Exact K-Means, arXiv:2603.09229v2](https://arxiv.org/html/2603.09229v2)
 
-**Interactive companion:** **[Open “FlashAssign: Faster K-Means Without the Giant Distance Table”](https://neurips-2026-mlintern-repro-neurips26-explainer-176474d.static.hf.space/)** · [Explainer README](https://huggingface.co/spaces/Neurips-2026-MLIntern-Repro/neurips26-explainer-flashkmeans)
+**Interactive companion:** **[Open “FlashAssign: Faster K-Means Without the Giant Distance Table”](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)**
 
 ---
 
@@ -288,7 +288,7 @@ The full run takes approximately 15–20 minutes and uses your own Modal account
 
 ### Companion resources
 
-- **[Open the interactive explainer](https://neurips-2026-mlintern-repro-neurips26-explainer-176474d.static.hf.space/)** — the working direct app URL
-- [Explainer Space and README](https://huggingface.co/spaces/Neurips-2026-MLIntern-Repro/neurips26-explainer-flashkmeans)
+- **[Open the interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)** — the working direct app URL
+- [Explainer source](docs/index.html)
 - **[Dataset mirror — latest code, results, log, and report](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-repro)**
 - **[Agent traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace)** — two ML Intern sessions with raw exports and tool calls, plus a curated summary of the original session

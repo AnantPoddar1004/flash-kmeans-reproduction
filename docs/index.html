@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>FlashAssign: Faster K-Means Without the Giant Distance Table</title>
+<style>
+  :root{--ink:#0f172a;--sub:#475569;--line:#e2e8f0;--paper:#2563eb;--good:#16a34a;--bad:#dc2626}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);background:#f8fafc;line-height:1.45}
+  main{max-width:1000px;margin:0 auto;padding:16px 20px 24px}
+  header h1{font-size:1.42rem;line-height:1.25;margin:0 0 4px}
+  header .sub{color:var(--sub);font-size:.91rem;margin:0}
+  .ctl{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+  .ctl label{font-size:.82rem;font-weight:700;display:block;margin-bottom:2px}
+  .ctl input[type=range]{width:165px;vertical-align:middle}
+  .ctl .val{font-weight:800;font-size:.9rem}
+  .ctl .check{font-size:.78rem;color:var(--sub);font-weight:650;margin:3px 0 0}
+  .ctl .check input{margin:0 4px 0 0;vertical-align:middle}
+  .scale-note{font-size:.7rem;color:var(--sub)}
+  .chips{display:flex;gap:7px;flex-wrap:wrap;margin-left:auto}
+  .chip{background:#f1f5f9;border-radius:999px;padding:4px 10px;font-size:.78rem}
+  .chip b{font-size:.88rem}
+  .chip.hot{background:#dbeafe}.chip.hot b{color:#1d4ed8}
+  .chip.warn{background:#fef3c7}.chip.warn b{color:#b45309}
+  .shared-io{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#eef4ff;border:1px solid #dbeafe;border-radius:10px;padding:7px 12px;margin:0 0 10px;font-size:.78rem;color:var(--sub)}
+  .shared-io b{color:var(--ink)}
+  .racerow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+  .racerow span{font-size:.72rem;color:var(--sub)}
+  .duo{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:820px){.duo{grid-template-columns:1fr}}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 13px}
+  .panel h2{font-size:1rem;margin:0 0 3px}
+  .panel .desc{font-size:.82rem;color:var(--sub);margin:0 0 7px}
+  .scope-note{font-size:.72rem;color:#64748b;margin:0 0 5px}
+  .scene-legend{font-size:.7rem;color:#64748b;margin:0 0 5px;line-height:1.3}
+  .pipeline{display:flex;align-items:center;gap:3px;margin:4px 0 8px;min-height:40px}
+  .pnode{flex:1;min-width:0;text-align:center;border:1.5px solid #cbd5e1;border-radius:7px;padding:4px 2px;font-size:.59rem;line-height:1.18;background:#fff;transition:box-shadow .2s,border-color .2s,background .2s}
+  .pnode b{display:block;font-size:.65rem;white-space:nowrap}
+  .pnode span{display:block;color:var(--sub)}
+  .pnode.io{background:#f8fafc}.pnode.gpu{background:#eff6ff;border-color:#bfdbfe}
+  .pnode.hbm{background:#fef2f2;border-color:#fecaca}.pnode.onchip{background:#f0fdf4;border-color:#bbf7d0}
+  .pnode.active{border-color:#2563eb;box-shadow:0 0 0 2px #bfdbfe}
+  .pnode.done{border-color:#16a34a;background:#f0fdf4;box-shadow:none}
+  .parrow{min-width:22px;text-align:center;font-size:.72rem;font-weight:800;color:#64748b;line-height:1.05}
+  .parrow small{display:block;font-size:.48rem;font-weight:600;white-space:nowrap}
+  .parrow.hot{color:var(--bad)}
+  svg.scene{width:100%;height:auto;display:block;background:#fbfdff;border:1px solid var(--line);border-radius:8px}
+  .outwrap{margin:6px 0 2px}
+  .outlabel{font-size:.68rem;color:var(--sub);margin-bottom:3px}
+  .avec{display:grid;grid-template-columns:repeat(12,1fr);gap:2px}
+  .acell{border:1px solid #cbd5e1;border-radius:4px;text-align:center;font-size:.58rem;padding:2px 0;color:#94a3b8;background:#f8fafc;line-height:1.15}
+  .acell small{display:block;font-size:.46rem;font-weight:500}
+  .acell.set{background:#f0fdf4;border-color:#86efac;color:#15803d;font-weight:800}
+  .mbar{margin:7px 0 2px}
+  .mbar .lab{display:flex;justify-content:space-between;gap:8px;font-size:.75rem;color:var(--sub)}
+  .track{position:relative;height:16px;background:#eef2f7;border-radius:8px}
+  .fill{position:absolute;left:0;top:2px;bottom:2px;border-radius:6px;transition:width .35s}
+  .tick{position:absolute;top:-4px;bottom:-4px;width:2px;background:#0f172a}
+  .ticklab{position:absolute;top:-17px;font-size:.66rem;color:var(--sub);transform:translateX(-50%);white-space:nowrap}
+  .oo{font-size:.78rem;margin:5px 0 0}.oo b{font-weight:800}
+  .btnrow{margin:7px 0 2px;display:flex;gap:8px}
+  button{font:inherit;font-weight:700;border:1.5px solid #cbd5e1;background:#fff;border-radius:9px;padding:5px 12px;cursor:pointer}
+  button.primary{background:#0f172a;border-color:#0f172a;color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  .status{font-size:.79rem;color:var(--sub);min-height:2.4em;margin:5px 0 0}.status b{color:var(--ink)}
+  .tag{display:inline-block;font-weight:800;font-size:.72rem;border-radius:6px;padding:2px 7px;margin-left:4px}
+  .tag.bad{background:var(--bad);color:#fff}.tag.ok{background:var(--good);color:#fff}
+  .shared-result{margin-top:11px;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;border-radius:10px;padding:8px 12px;text-align:center;font-size:.84rem;font-weight:750}
+  footer{margin-top:13px;border-top:1px solid var(--line);padding-top:8px;color:var(--sub);font-size:.73rem}
+</style>
+<meta property="og:title" content="FlashAssign: Faster K-Means Without the Giant Distance Table"><meta property="og:description" content="FlashAssign: faster k-means without the giant table"></head>
+<body>
+<main>
+<header>
+  <h1>FlashAssign: Faster K-Means Without the Giant Distance Table</h1>
+  <p class="sub"><b>Same distance calculations. Different memory traffic.</b> Compare storing every score with keeping only the nearest centroid so far.</p>
+  <p class="sub"><a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction">GitHub repository</a> · <a href="https://github.com/AnantPoddar1004/flash-kmeans-reproduction/blob/main/REPORT.md#5-where-the-headline-discrepancy-comes-from">Benchmark analysis</a></p>
+</header>
+
+<div class="ctl">
+  <div><label for="sl-n">Points N</label><input type="range" id="sl-n" min="10" max="25" value="20" step="1"><div class="val" id="sl-n-v"></div></div>
+  <div><label for="sl-k">Centroids K</label><input type="range" id="sl-k" min="10" max="16" value="13" step="1"><div class="val" id="sl-k-v"></div></div>
+  <div><label>Features d</label><div class="val">128 · fixed</div></div>
+  <div><label for="scale-gpu">Memory bars</label><label class="check"><input type="checkbox" id="scale-gpu">141 GB GPU scale</label><div class="scale-note">Linear · shared scale</div></div>
+  <div class="chips">
+    <span class="chip hot">Scores = <b id="c-cells">—</b></span>
+    <span class="chip hot">Distance work = <b id="c-macs">—</b></span>
+    <span class="chip warn">Table ÷ working set = <b id="c-ratio">—</b></span>
+  </div>
+</div>
+
+<div class="shared-io">
+  <span><b>Same data:</b> X = N×d points, C = K×d centroids</span>
+  <span><b>Same target:</b> a[N] = nearest-centroid IDs</span>
+</div>
+
+<div class="racerow">
+  <button class="primary" id="b-race">▶ Race both · 9.01×</button>
+  <span id="race-note">Time-warped: 12.0 s vs 1.33 s · measured 67.38 ms vs 7.48 ms</span>
+</div>
+
+<div class="duo">
+  <div class="panel">
+    <h2><span style="color:var(--paper)">■</span> Standard — save all scores</h2>
+    <p class="desc">Compute every point–centroid distance and save the full N×K table. A second pass reads it to find each point's nearest centroid.</p>
+    <p class="scope-note"><b>Scope:</b> all N points × all K centroids; the table is schematic.</p>
+    <div class="pipeline" aria-label="Standard assignment data pipeline">
+      <div class="pnode io" id="ps-in"><b>X, C</b><span>HBM</span></div><div class="parrow">→<small>load</small></div>
+      <div class="pnode gpu" id="ps-dist"><b>Distances</b><span>dᵢₖ · GPU</span></div><div class="parrow hot">→<small>write N·K</small></div>
+      <div class="pnode hbm" id="ps-table"><b>N×K table</b><span>HBM</span></div><div class="parrow hot">→<small>read N·K</small></div>
+      <div class="pnode gpu" id="ps-min"><b>Argmin</b><span>over k · GPU</span></div>
+    </div>
+    <p class="scene-legend"><b>Cell (i,k)</b> = distance dᵢₖ · <b>Red aᵢ</b> = nearest centroid for point i<br><b>HBM RTT</b> = write the table, then read it back (not network RTT)</p>
+    <svg class="scene" id="svg-std" viewBox="0 0 380 238"></svg>
+    <div class="outwrap"><div class="outlabel">Output a · one nearest-centroid ID per point (12 shown)</div><div class="avec" id="std-avec"></div></div>
+    <div class="mbar"><div class="lab"><span>N×K table in GPU memory</span><b id="mb-std-v" style="color:#1d4ed8">0 B</b></div><div class="track" id="mb-std"><div class="fill" id="mb-std-f" style="width:0;background:#2563eb"></div></div></div>
+    <p class="oo"><b>Work</b> O(N·K·d) · <b>Storage</b> O(N·K) · <b>Table traffic</b> ≈ 2×N·K·2 B <span id="oom-std"></span></p>
+    <div class="btnrow"><button class="primary" id="b-std">Write the table ▸</button><button id="b-std-r">Reset</button></div>
+    <div class="status" id="st-std">Write the table, then read it back to find each row's minimum.</div>
+  </div>
+
+  <div class="panel">
+    <h2><span style="color:var(--good)">■</span> FlashAssign — keep only the best</h2>
+    <p class="desc">Compute the same distances, but keep only each point's nearest centroid so far. Worse scores are discarded; no table is stored.</p>
+    <p class="scope-note"><b>Moving highlight:</b> each row is processed in turn and fills its entry in a.</p>
+    <div class="pipeline" aria-label="FlashAssign data pipeline">
+      <div class="pnode io" id="pf-in"><b>X, C</b><span>HBM</span></div><div class="parrow">→<small>tiles</small></div>
+      <div class="pnode gpu" id="pf-work"><b>Distances + min</b><span>GPU</span></div><div class="parrow">→<small>keep best</small></div>
+      <div class="pnode onchip" id="pf-best"><b>(mᵢ, aᵢ)</b><span>on chip</span></div>
+    </div>
+    <p class="scene-legend"><b>mᵢ</b> = best distance so far · <b>aᵢ</b> = its centroid ID · same row as left<br><b>No table HBM RTT</b></p>
+    <svg class="scene" id="svg-fl" viewBox="0 0 380 238"></svg>
+    <div class="outwrap"><div class="outlabel">Output a · one nearest-centroid ID per point (12 shown)</div><div class="avec" id="fl-avec"></div></div>
+    <div class="mbar"><div class="lab"><span>Inputs + one best-so-far note per point</span><b id="mb-fl-v" style="color:#15803d">—</b></div><div class="track" id="mb-fl"><div class="fill" id="mb-fl-f" style="width:0;background:#16a34a"></div></div></div>
+    <p class="oo"><b>Work</b> O(N·K·d) · <b>Storage</b> O(N+K) · <b>Table traffic</b> 0 <span id="fit-fl"></span></p>
+    <div class="btnrow"><button class="primary" id="b-fl">Stream the centroids ▸</button><button id="b-fl-r">Reset</button></div>
+    <div class="status" id="st-fl">Stream scores; update the note only when a nearer centroid arrives.</div>
+  </div>
+</div>
+
+<div class="shared-result" id="shared-result">Same X, C → same output a[N] after either pipeline</div>
+<footer>Schematic: 12×12 cells and 12 scores shown; counters use the selected N and K. fp16 scores = 2 B, d = 128. Bars share a linear scale. RTT means HBM write → read-back, not network. Race durations are a time-warped illustration of the measured total ratio, not a new benchmark.</footer>
+</main>
+
+<script>
+"use strict";
+var $=function(id){return document.getElementById(id)};
+function svgEl(tag,attrs,parent){var e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+function fmtBytes(b){if(b===0)return "0 B";if(b>=1e12)return (b/1e12).toFixed(2)+" TB";if(b>=1e9)return (b/1e9).toFixed(b>=1e10?1:2)+" GB";if(b>=1e6)return (b/1e6).toFixed(0)+" MB";return (b/1e3).toFixed(0)+" KB"}
+function fmtBig(n){if(n>=1e12)return (n/1e12).toFixed(2)+" trillion";if(n>=1e9)return (n/1e9).toFixed(1)+" billion";if(n>=1e6)return (n/1e6).toFixed(1)+" million";return n.toLocaleString("en-US")}
+var D=128,FP16=2,H200=141e9,N=Math.pow(2,20),K=Math.pow(2,13);
+var scores=[82,63,71,44,95,58,49,88,31,77,52,66];
+var assignments=[9,5,8,11,2,5,8,11,2,5,8,11];
+var rowScoreSets;
+var stdDone=false,flDone=false,raceMode=false,sBusy=false,fBusy=false;
+var RACE_TOTAL=12000,RACE_RATIO=9.01;
+var psIds=["ps-in","ps-dist","ps-table","ps-min"],pfIds=["pf-in","pf-work","pf-best"];
+function pipeState(ids,active){ids.forEach(function(id,i){var e=$(id);e.classList.toggle("active",i===active);e.classList.toggle("done",i<active)})}
+function pipeClear(ids){ids.forEach(function(id){$(id).classList.remove("active","done")})}
+function updateShared(){
+  var msg;
+  if(raceMode){
+    if(stdDone&&flDone)msg="✓ Same a[N] · FlashAssign finished 9.01× sooner in this time-warped race";
+    else if(flDone)msg="FlashAssign finished; Standard is still moving the table through HBM…";
+    else msg="Time-warped race: Standard "+(RACE_TOTAL/1000).toFixed(1)+" s vs FlashAssign "+(RACE_TOTAL/1000/RACE_RATIO).toFixed(2)+" s";
+  }else if(stdDone&&flDone)msg="✓ Both finished: same X, C → same a[N] (nearest-centroid IDs)";
+  else msg="Same X, C → same output a[N] after either pipeline";
+  $("shared-result").textContent=msg;$("b-race").disabled=sBusy||fBusy;
+}
+
+/* ---------- identical displayed table and score stream ---------- */
+var ROWS=12,COLS=12,TX=10,TY=12,TW=360,TH=180,rowH=TH/ROWS,colW=TW/COLS;
+rowScoreSets=assignments.map(function(target){var centroid=target-1;return scores.map(function(_,k){return scores[(k-centroid+8+COLS)%COLS]})});
+function buildTable(svg,dashed){
+  svgEl("rect",{x:TX,y:TY,width:TW,height:TH,fill:dashed?"none":"#eff6ff",stroke:dashed?"#94a3b8":"#93c5fd","stroke-width":1.5,"stroke-dasharray":dashed?"6 5":"none"},svg);
+  for(var r=1;r<ROWS;r++)svgEl("line",{x1:TX,y1:TY+r*rowH,x2:TX+TW,y2:TY+r*rowH,stroke:"#dbeafe","stroke-width":dashed?1:1.2,"stroke-dasharray":dashed?"3 4":"none"},svg);
+  for(var c=1;c<COLS;c++)svgEl("line",{x1:TX+c*colW,y1:TY,x2:TX+c*colW,y2:TY+TH,stroke:"#dbeafe","stroke-width":dashed?1:1.2,"stroke-dasharray":dashed?"3 4":"none"},svg);
+}
+var svgS=$("svg-std");buildTable(svgS,false);
+var rowFills=[],minDots=[],stdScoreTexts=[];
+for(var r=0;r<ROWS;r++)rowFills.push(svgEl("rect",{x:TX,y:TY+r*rowH,width:0,height:rowH,fill:"#93c5fd","fill-opacity":.65},svgS));
+for(var c=0;c<COLS;c++){var st=svgEl("text",{id:"std-score-"+c,x:TX+(c+.5)*colW,y:TY+rowH-3,"text-anchor":"middle","font-size":8,"font-weight":"bold",fill:"#64748b"},svgS);st.textContent=scores[c];stdScoreTexts.push(st)}
+for(var r=0;r<ROWS;r++){
+  var marker=svgEl("g",{id:"min-marker-"+r,transform:"translate(-99,-99)"},svgS);
+  svgEl("rect",{x:-12,y:-7,width:24,height:14,rx:4,fill:"#dc2626"},marker);
+  svgEl("text",{x:0,y:3,"text-anchor":"middle","font-size":8,"font-weight":"bold",fill:"#fff"},marker).textContent="aᵢ";
+  minDots.push(marker)
+}
+svgEl("text",{x:TX+TW/2,y:TY-3,"text-anchor":"middle","font-size":10,"font-weight":"bold",fill:"#475569"},svgS).textContent="Rows = points i · Columns = centroids k";
+var svgF=$("svg-fl");buildTable(svgF,true);
+svgEl("text",{x:TX+TW/2,y:TY-3,"text-anchor":"middle","font-size":10,"font-weight":"bold",fill:"#475569"},svgF).textContent="Rows = points i · Columns = centroids k";
+svgEl("text",{x:TX+TW/2,y:TY+TH/2-8,"text-anchor":"middle","font-size":14,"font-weight":"bold",fill:"#94a3b8"},svgF).textContent="never written — 0 bytes";
+svgEl("text",{x:TX+TW/2,y:TY+TH/2+12,"text-anchor":"middle","font-size":11,fill:"#94a3b8"},svgF).textContent="all N rows · one (mᵢ,aᵢ) note per point";
+svgEl("rect",{id:"flash-row",x:TX,y:TY,width:TW,height:rowH,fill:"#f0fdf4",stroke:"#16a34a","stroke-width":1.5},svgF);
+var note=svgEl("text",{x:TX+TW-6,y:TY+rowH-7,"text-anchor":"end","font-size":12,"font-weight":"bold",fill:"#15803d"},svgF);note.textContent="best: —";
+var laneY=TY+TH+24;
+svgEl("line",{x1:TX,y1:laneY,x2:TX+TW,y2:laneY,stroke:"#cbd5e1","stroke-width":2},svgF);
+svgEl("text",{x:TX,y:laneY+9,"font-size":9.5,fill:"#64748b"},svgF).textContent="same 12 scores arrive →";
+var dot=svgEl("circle",{cx:TX,cy:laneY,r:6,fill:"#16a34a"},svgF),scoreTexts=[];
+for(var s=0;s<12;s++)scoreTexts.push(svgEl("text",{id:"fl-score-"+s,x:-99,y:laneY-6,"text-anchor":"middle","font-size":10,"font-weight":"bold",fill:"#64748b"},svgF));
+
+function buildArray(host,prefix){for(var i=0;i<ROWS;i++){var cell=document.createElement("div");cell.className="acell";cell.id=prefix+"-"+i;var lab=document.createElement("small");lab.textContent="a"+(i+1);var val=document.createElement("span");val.textContent="—";cell.appendChild(lab);cell.appendChild(val);$(host).appendChild(cell)}}
+function resetArray(prefix){for(var i=0;i<ROWS;i++){var cell=$(prefix+"-"+i);cell.classList.remove("set");cell.querySelector("span").textContent="—"}}
+function setAssignment(prefix,i,value){var cell=$(prefix+"-"+i);cell.querySelector("span").textContent="#"+value;cell.classList.add("set")}
+buildArray("std-avec","sa");buildArray("fl-avec","fa");
+
+/* ---------- shared linear memory scale ---------- */
+var gpuScale=false,stdFrac=0;
+function currentScale(){var table=N*K*FP16,flash=(N+K)*D*FP16;return gpuScale?Math.max(table,flash,H200):Math.max(table,flash,1)}
+function pct(b){return Math.max(0,Math.min(100,b/currentScale()*100))}
+function initBar(host){var tick=document.createElement("div");tick.className="tick";host.appendChild(tick);var tl=document.createElement("div");tl.className="ticklab";tl.textContent="141 GB";host.appendChild(tl)}
+function updateTicks(){var show=H200<=currentScale(),left=pct(H200)+"%";document.querySelectorAll(".tick,.ticklab").forEach(function(e){e.style.left=left;e.style.display=show?"block":"none"})}
+initBar($("mb-std"));initBar($("mb-fl"));
+function sup(e){var m={"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹"};return String(e).split("").map(function(c){return m[c]||c}).join("")}
+function render(){
+  var cells=N*K,bytes=cells*FP16,fl=(N+K)*D*FP16,macs=cells*D;
+  $("sl-n-v").textContent="2"+sup(+$("sl-n").value)+" = "+N.toLocaleString("en-US");$("sl-k-v").textContent="2"+sup(+$("sl-k").value)+" = "+K.toLocaleString("en-US");
+  $("c-cells").textContent=fmtBig(cells);$("c-macs").textContent=fmtBig(macs);var ratio=bytes/fl;$("c-ratio").textContent=(ratio>=10?Math.round(ratio):ratio.toFixed(1))+"×";
+  $("mb-fl-v").textContent=fmtBytes(fl);$("mb-fl-f").style.width=pct(fl)+"%";
+  $("oom-std").innerHTML=bytes>H200?'<span class="tag bad">❌ exceeds H200</span>':'<span class="tag ok">fits H200</span>';$("fit-fl").innerHTML='<span class="tag ok">fits</span>';updateTicks();
+}
+function setBarStd(frac){stdFrac=frac;var bytes=N*K*FP16*frac;$("mb-std-f").style.width=pct(bytes)+"%";$("mb-std-v").textContent=fmtBytes(bytes)}
+$("sl-n").oninput=function(){raceMode=false;N=Math.pow(2,+this.value);resetStd(true);resetFl();render()};
+$("sl-k").oninput=function(){raceMode=false;K=Math.pow(2,+this.value);resetStd(true);resetFl();render()};
+$("scale-gpu").onchange=function(){gpuScale=this.checked;setBarStd(stdFrac);render()};
+
+/* ---------- standard animation, with optional time-warped HBM delay ---------- */
+function resetStd(keepMsg){stdDone=false;pipeClear(psIds);rowFills.forEach(function(f){f.setAttribute("width",0)});minDots.forEach(function(d){d.setAttribute("transform","translate(-99,-99)")});stdScoreTexts.forEach(function(t){t.setAttribute("fill","#64748b")});resetArray("sa");setBarStd(0);if(!keepMsg)$("st-std").textContent="Write the table, then read it back to find each row's minimum.";updateShared()}
+$("b-std-r").onclick=function(){raceMode=false;resetStd(false)};
+function startStd(race){
+  if(sBusy)return;raceMode=race;sBusy=true;$("b-std").disabled=true;resetStd(false);sBusy=true;pipeState(psIds,0);updateShared();
+  var writeMs=race?RACE_TOTAL*.75:ROWS*250,minMs=race?RACE_TOTAL*.25:1500,per=writeMs/ROWS;
+  setTimeout(function(){pipeState(psIds,1)},180);setTimeout(function(){pipeState(psIds,2)},360);
+  function countUp(dur,cb){var t0=performance.now();(function f(t){var k=Math.min(1,(t-t0)/dur);setBarStd(k);if(k<1)requestAnimationFrame(f);else cb()})(performance.now())}
+  rowFills.forEach(function(f,i){setTimeout(function(){f.setAttribute("width",TW)},i*per)});
+  countUp(writeMs,function(){
+    pipeState(psIds,3);$("st-std").innerHTML="<b>Table complete: "+fmtBytes(N*K*FP16)+".</b> Reading it back for the minima…";
+    var t0=performance.now();
+    (function g(t){var k=Math.min(1,(t-t0)/minMs);minDots.forEach(function(d,i){if((i/ROWS)<=k){var col=assignments[i]-1;setAssignment("sa",i,assignments[i]);d.setAttribute("transform","translate("+(TX+(col+.5)*colW)+","+(TY+(i+.5)*rowH)+")")}});
+      if(k<1)requestAnimationFrame(g);else{var bytes=N*K*FP16;stdScoreTexts[8].setAttribute("fill","#dc2626");pipeState(psIds,psIds.length);stdDone=true;sBusy=false;$("b-std").disabled=false;updateShared();$("st-std").innerHTML="<b>Shown row: aᵢ=#9, mᵢ=31 — same as FlashAssign.</b> HBM RTT (write + read) ≈"+fmtBytes(2*bytes)+" of table traffic."}
+    })(performance.now());
+  });
+}
+$("b-std").onclick=function(){startStd(false)};
+
+/* ---------- flash: moving row highlight; every point gets its own online argmin ---------- */
+function resetFl(){flDone=false;pipeClear(pfIds);$("mb-fl-f").style.width=pct((N+K)*D*FP16)+"%";$("flash-row").setAttribute("y",TY);note.setAttribute("y",TY+rowH-7);dot.setAttribute("cx",TX);scoreTexts.forEach(function(t){t.setAttribute("x",-99);t.textContent=""});note.textContent="best: —";resetArray("fa");updateShared()}
+$("b-fl-r").onclick=function(){raceMode=false;resetFl()};
+function startFl(race){
+  if(fBusy)return;raceMode=race;fBusy=true;$("b-fl").disabled=true;resetFl();pipeState(pfIds,0);updateShared();
+  setTimeout(function(){pipeState(pfIds,1)},180);setTimeout(function(){pipeState(pfIds,2)},450);
+  var dur=race?RACE_TOTAL/RACE_RATIO:4500,t0=performance.now(),step=0,total=ROWS*COLS,best=Infinity,bestIdx=-1;
+  function setupRow(row){
+    best=Infinity;bestIdx=-1;$("flash-row").setAttribute("y",TY+row*rowH);note.setAttribute("y",TY+(row+1)*rowH-7);note.textContent="a"+(row+1)+": —";
+    scoreTexts.forEach(function(t){t.setAttribute("x",-99);t.textContent=""});dot.setAttribute("cx",TX);
+    $("st-fl").textContent="Point "+(row+1)+" of "+ROWS+": stream K scores, keep the best, write a"+(row+1)+".";
+  }
+  function processStep(globalStep){
+    var row=Math.floor(globalStep/COLS),col=globalStep%COLS;if(col===0)setupRow(row);
+    var score=rowScoreSets[row][col];dot.setAttribute("cx",TX+((col+1)/COLS)*TW);
+    scoreTexts[col].setAttribute("x",TX+((col+.5)/COLS)*TW);scoreTexts[col].textContent=score;
+    if(score<best){best=score;bestIdx=col+1;note.textContent="a"+(row+1)+"=#"+bestIdx+" · m="+best;scoreTexts[col].setAttribute("fill","#15803d")}else{scoreTexts[col].setAttribute("fill","#cbd5e1")}
+    if(col===COLS-1)setAssignment("fa",row,bestIdx);
+  }
+  (function f(t){var progress=Math.min(1,(t-t0)/dur),target=Math.min(total,Math.floor(progress*total)+1);while(step<target){processStep(step);step++}
+    if(progress<1)requestAnimationFrame(f);else{pipeState(pfIds,pfIds.length);flDone=true;fBusy=false;$("b-fl").disabled=false;updateShared();$("st-fl").innerHTML="<b>All "+ROWS+" shown points assigned; output a matches Standard.</b> Same "+fmtBig(N*K*D)+" calculations; no table HBM RTT."}
+  })(performance.now());
+}
+$("b-fl").onclick=function(){startFl(false)};
+$("b-race").onclick=function(){if(sBusy||fBusy)return;raceMode=true;startStd(true);startFl(true)};
+render();resetFl();
+</script>
+</body>
+</html>
