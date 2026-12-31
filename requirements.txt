@@ -1,0 +1,18 @@
+# Reproducibility note: the core measured Torch/Triton/Flash-KMeans stack is pinned above.
+# The five auxiliary packages below remain unpinned because their exact installed versions were not
+# recorded in the surviving environment dump. No versions have been guessed; see ENVIRONMENT.md.
+# Environment of the primary (CUDA 12.8) measurement in results.json — the paper's reported CUDA.
+# Modal H200 image layers (see modal_app.py):
+#   torch==2.7.1+cu128  (CUDA 12.8 runtime — paper's environment)
+#   triton==3.3.1       (pulled in as a torch 2.7.1 dependency)
+#   flash-kmeans @ b2c1c83b49301dda4807990d0a90ae4bf9cdd3b0 (pinned)
+#   faiss-gpu-cu12      (library arm; ships no sm_90 kernels — recorded as faiss_error)
+#   cuvs-cu12 + cupy-cuda12x + nvidia-nvjitlink-cu12 (library arm; nvJitLink 12.9-vs-12.8 conflict — recorded as cuvs_error)
+torch==2.7.1+cu128
+triton==3.3.1
+flash-kmeans @ https://github.com/svg-project/flash-kmeans/archive/b2c1c83b49301dda4807990d0a90ae4bf9cdd3b0.tar.gz
+faiss-gpu-cu12
+cuvs-cu12
+cupy-cuda12x
+nvidia-nvjitlink-cu12
+numpy

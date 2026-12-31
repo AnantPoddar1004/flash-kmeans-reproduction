@@ -1,0 +1,104 @@
+{
+  "env": {
+    "gpu_name": "NVIDIA H200",
+    "capability": [9, 0],
+    "total_memory_gb": 139.8,
+    "sm_count": 132,
+    "torch": "2.15.0+cu132",
+    "triton": "3.9.0",
+    "cuda": "13.2",
+    "cudnn": 92600,
+    "allow_tf32": false,
+    "allow_fp16_reduced_precision_reduction": true,
+    "float32_matmul_precision": "highest",
+    "python": "3.11.12",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.36",
+    "hostname": "modal",
+    "nvidia_smi": "name, driver_version, pstate, clocks.current.sm [MHz], clocks.max.sm [MHz], power.limit [W], temperature.gpu, power.draw [W]\nNVIDIA H200, 620.70.06, P0, 345 MHz, 1980 MHz, 700.00 W, 35.09, 75.61 W"
+  },
+  "protocol": {
+    "warmup": 10,
+    "reps": 20,
+    "dtype": "float16",
+    "seed": 0,
+    "d": 128,
+    "timing": "CUDA events, per-rep, torch.cuda.synchronize between reps",
+    "baseline": "cuBLAS einsum materializing (B,N,K) fp16 + argmin (authors' torch fallback assignment)",
+    "flash": "flash_kmeans.assign_euclid_triton.euclid_assign_triton @ b2c1c83, use_heuristic=True (default)"
+  },
+  "results": [
+    {
+      "shape": "B=1 N=1M K=1K",
+      "b": 1, "n": 1048576, "k": 1024, "d": 128, "dtype": "float16",
+      "standard": {"mean_ms": 7.5554, "min_ms": 7.5442, "max_ms": 7.6055, "peak_mem_gb": 8.26},
+      "flash": {"mean_ms": 0.7999, "min_ms": 0.7901, "max_ms": 0.8233, "first_call_incl_compile_s": 1.594, "peak_mem_gb": 0.27},
+      "ref_subset": 131072,
+      "correctness": {
+        "standard": {"exact_match_pct": 99.319, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02},
+        "flash": {"exact_match_pct": 100.0, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02}
+      },
+      "speedup_mean": 9.45, "speedup_min": 9.55
+    },
+    {
+      "shape": "B=1 N=1M K=4K",
+      "b": 1, "n": 1048576, "k": 4096, "d": 128, "dtype": "float16",
+      "standard": {"mean_ms": 29.119, "min_ms": 29.0938, "max_ms": 29.2817, "peak_mem_gb": 32.26},
+      "flash": {"mean_ms": 3.9424, "min_ms": 3.932, "max_ms": 3.9838, "first_call_incl_compile_s": 0.552, "peak_mem_gb": 0.27},
+      "ref_subset": 131072,
+      "correctness": {
+        "standard": {"exact_match_pct": 99.245, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02},
+        "flash": {"exact_match_pct": 100.0, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02}
+      },
+      "speedup_mean": 7.39, "speedup_min": 7.4
+    },
+    {
+      "shape": "B=1 N=1M K=8K",
+      "b": 1, "n": 1048576, "k": 8192, "d": 128, "dtype": "float16",
+      "standard": {"mean_ms": 66.6641, "min_ms": 66.6214, "max_ms": 66.7923, "peak_mem_gb": 64.26},
+      "flash": {"mean_ms": 7.7756, "min_ms": 7.7602, "max_ms": 7.7929, "first_call_incl_compile_s": 0.551, "peak_mem_gb": 0.27},
+      "ref_subset": 131072,
+      "correctness": {
+        "standard": {"exact_match_pct": 99.23, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02},
+        "flash": {"exact_match_pct": 100.0, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02}
+      },
+      "speedup_mean": 8.57, "speedup_min": 8.59
+    },
+    {
+      "shape": "B=1 N=512K K=8K",
+      "b": 1, "n": 524288, "k": 8192, "d": 128, "dtype": "float16",
+      "standard": {"mean_ms": 33.3819, "min_ms": 33.3484, "max_ms": 33.5714, "peak_mem_gb": 32.13},
+      "flash": {"mean_ms": 3.977, "min_ms": 3.9696, "max_ms": 3.9911, "first_call_incl_compile_s": 0.548, "peak_mem_gb": 0.14},
+      "ref_subset": 131072,
+      "correctness": {
+        "standard": {"exact_match_pct": 99.218, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02},
+        "flash": {"exact_match_pct": 100.0, "within_tol_pct": 100.0, "violations": 0, "total_checked": 131072, "tol": 0.02}
+      },
+      "speedup_mean": 8.39, "speedup_min": 8.4
+    },
+    {
+      "shape": "B=32 N=64K K=1K",
+      "b": 32, "n": 65536, "k": 1024, "d": 128, "dtype": "float16",
+      "standard": {"mean_ms": 16.2773, "min_ms": 16.2494, "max_ms": 16.5147, "peak_mem_gb": 16.52},
+      "flash": {"mean_ms": 1.5078, "min_ms": 1.5036, "max_ms": 1.5191, "first_call_incl_compile_s": 0.441, "peak_mem_gb": 0.54},
+      "ref_subset": 65536,
+      "correctness": {
+        "standard": {"exact_match_pct": 99.338, "within_tol_pct": 100.0, "violations": 0, "total_checked": 2097152, "tol": 0.02},
+        "flash": {"exact_match_pct": 100.0, "within_tol_pct": 100.0, "violations": 0, "total_checked": 2097152, "tol": 0.02}
+      },
+      "speedup_mean": 10.8, "speedup_min": 10.81
+    },
+    {
+      "shape": "B=32 N=64K K=4K",
+      "b": 32, "n": 65536, "k": 4096, "d": 128, "dtype": "float16",
+      "standard": {"mean_ms": 62.0978, "min_ms": 62.0251, "max_ms": 62.6267, "peak_mem_gb": 64.54},
+      "flash": {"mean_ms": 8.4487, "min_ms": 8.4376, "max_ms": 8.4666, "first_call_incl_compile_s": 0.555, "peak_mem_gb": 0.57},
+      "ref_subset": 61035,
+      "correctness": {
+        "standard": {"exact_match_pct": 99.236, "within_tol_pct": 100.0, "violations": 0, "total_checked": 1953120, "tol": 0.02},
+        "flash": {"exact_match_pct": 100.0, "within_tol_pct": 100.0, "violations": 0, "total_checked": 1953120, "tol": 0.02}
+      },
+      "speedup_mean": 7.35, "speedup_min": 7.35
+    }
+  ],
+  "finished_utc": "2026-12-11T04:39:07Z"
+}
