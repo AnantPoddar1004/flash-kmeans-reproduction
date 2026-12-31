@@ -2,7 +2,7 @@
 
 [Technical report](REPORT.md) · [Interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/) · [Benchmark code](fig4_repro.py) · [Results](results.json)
 
-I reproduced the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https://arxiv.org/html/2603.09229v2) on the same GPU model and CUDA version used in the paper (H200, CUDA 12.8). FlashAssign cut peak allocation sharply, and every assignment I checked matched an independent FP32 reference. Across six shapes I measured **7.73–9.48×** speedups versus the reported **17.5–21.2×**.
+I wanted to see how much faster k-means assignment could get just by changing what it stores. I reran the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https://arxiv.org/html/2603.09229v2) on an H200 with CUDA 12.8. The drop in memory use was huge, and every assignment I checked matched my FP32 reference. The speedup was smaller than I expected. I measured **7.73–9.48×** across six shapes, compared with **17.5–21.2×** in the paper.
 
 | Headline case | Standard assignment | FlashAssign |
 | --- | ---: | ---: |
@@ -11,28 +11,27 @@ I reproduced the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https
 
 The result covers one batch of 1,048,576 points and 8,192 centroids, with 128 features and FP16 inputs. [Primary measurements](results.json)
 
-## Why I picked this paper
+## Why I like this paper
 
-I picked FlashAssign because it makes a familiar space-complexity idea tangible on a GPU. When the next operation only needs a minimum, keeping a running minimum can save both storage and the time spent moving data. The same idea applies to other GPU workloads that reduce large intermediate results.
+What I like about FlashAssign is how far a simple space-complexity idea goes on a GPU. If all you want is the nearest centroid, why save every distance? Keeping a running minimum saves space, and on a GPU it can also save time because there’s less data to move. That’s the part I think carries over to other problems.
 
-The explainer puts both paths side by side. The standard path writes the full distance table to GPU memory and reads it back for `argmin`. FlashAssign computes the same distances in tiles, keeping each point’s best distance and centroid ID on chip as it goes. The animation shows where the memory traffic goes away and how both paths arrive at the same assignments.
+I built the explainer around the part I found least intuitive. Both paths do the same distance calculations. On one side, you watch the whole table fill up before `argmin` reads it back. On the other, you see each point’s best distance and centroid ID update as the scores come in.
 
 [![Preview of the interactive comparison: a full distance table versus a running nearest centroid](assets/flashassign-preview.svg)](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)
 
-## What explains the speedup gap?
+## Where the timings diverged
 
-- **The baseline timing drives most of the ratio gap.** The authors’ Torch fallback took **67.38 ms** here versus **122.5 ms** in the paper. Pairing my baseline with the paper’s **5.8 ms** FlashAssign time would still give **11.6×**.
-- **The FlashAssign timing is closer.** The headline ratio was **8.6×** on CUDA 13.2 and **9.01×** on CUDA 12.8. On CUDA 12.8, a separate 54-setting sweep brought FlashAssign to **6.19 ms**, close to the paper’s **5.8 ms**, and the ratio to **10.89×**.
+The number that stood out to me was the baseline. I used the authors’ published Torch fallback and got **67.38 ms**, compared with **122.5 ms** in the paper. Even if I plug in the paper’s **5.8 ms** FlashAssign time, my baseline only gives **11.6×**. I got **9.01×** with the authors’ hardware-derived settings on CUDA 12.8 and **10.89×** after sweeping 54 configurations. FlashAssign itself reached **6.19 ms** in that sweep.
 
-The original Figure 4 script wasn’t available. A few implementation details could contribute to the roughly **55 ms** baseline difference.
+Since I didn’t have the original Figure 4 script, I thought through a few implementation details that could explain the roughly **55 ms** baseline gap.
 
-- **Score-buffer precision.** My Torch path stores scores in FP16. An FP32 intermediate at the headline shape would be **32 GiB instead of 16 GiB**, doubling the bytes moved per full pass over that buffer.
-- **Kernel and memory traffic.** Even with FP16 storage, an extra full-table copy would add GPU memory traffic. A different matmul or `argmin` kernel could also change how quickly the table is written or reduced.
-- **Timing scope.** My CUDA events bracket warmed-up assignment calls with point norms already computed. A timing window that includes point-norm computation, input preparation, or cold-start work could yield a higher number.
+- My score table is **16 GiB** in FP16. A full-size FP32 intermediate would be **32 GiB**, and even an extra copy at FP16 would move another table’s worth of data.
+- The same distance calculation can take a different amount of time depending on which matmul and `argmin` kernels run.
+- I timed warmed-up calls with point norms already computed. If the paper’s timing included setup, that could account for some of the gap.
 
-[Timing breakdown and counterfactuals](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Benchmark setup and limitations](REPORT.md#8-method-deviations-and-limitations)
+[Full timing breakdown](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Benchmark setup and limitations](REPORT.md#8-method-deviations-and-limitations)
 
-This was a Reproduce with ML Intern hackathon project. I used Hugging Face ML Intern to help develop and debug the benchmark, and directed checks on the baseline, CUDA version, and kernel configuration. [Experiment traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace) · [Run log](modal_run.log)
+I built and debugged this benchmark with Hugging Face ML Intern for the Reproduce with ML Intern hackathon. [Experiment traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace) · [Run log](modal_run.log)
 
 ## Run the benchmark
 
