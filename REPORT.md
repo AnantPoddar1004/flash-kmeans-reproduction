@@ -1,9 +1,12 @@
-# Flash-KMeans Figure 4 (left): reproduction
+# Revisiting Flash-KMeans on NVIDIA H200
 
-> **Main result: the paper's claimed assignment-stage speedup magnitude is falsified.**
-> The paper reports **21.2×** at its headline shape; our primary measurement of FlashAssign with
-> the paper's proposed out-of-the-box configuration gives **9.01×** on the same H200 GPU and CUDA
-> 12.8 stack. Exact assignments and large memory savings do reproduce.
+*Memory efficiency and baseline sensitivity in nearest-centroid assignment*
+
+## Abstract
+
+We reconstructed the assignment benchmark in Figure 4 of Flash-KMeans using the authors’ released kernel and Torch fallback. Across six workloads on an NVIDIA H200 with CUDA 12.8, FlashAssign accelerated assignment by **7.73–9.48×**, compared with **17.5–21.2×** in the paper. On the largest distance table, peak GPU allocation fell from **64.29 GB to 0.30 GB**. FlashAssign matched an independent FP32 reference on all checked points.
+
+A search over 54 configurations brought kernel latency to **6.19 ms**, within 7% of the published **5.8 ms**. Standard assignment took **67.38 ms** against a reported **122.5 ms**. This difference explains much of the gap in relative speedup. The original Figure 4 script was unavailable, which limits what we can infer about why the baseline timings differ.
 
 **Paper:** [Flash-KMeans: Fast and Memory-Efficient Exact K-Means, arXiv:2603.09229v2](https://arxiv.org/html/2603.09229v2)
 
@@ -24,41 +27,23 @@ The paper compares:
    so far instead of storing the full table.
 
 Across six shapes, the paper reports **17.5–21.2× speedups** for FlashAssign. Its headline example
-is `B=1, N=1M, K=8192`: **122.5 ms → 5.8 ms = 21.2×**.
+is `B=1, N=1M, K=8192`: **122.5 ms → 5.8 ms** (reported speedup **21.2×**).
 
-## 2. Verdict: FALSIFIED on the claimed magnitude
-
-**The reported numbers do not reproduce, and no artificial 10× cutoff is needed to reach that
-conclusion.** The task asks whether the paper's claimed result can be reproduced. At the headline
-shape, our primary result is **9.01×**, less than half the claimed **21.2×**. Across all six shapes,
-we measure **7.73–9.48×**, versus the paper's **17.5–21.2×**.
-
-This is a direct failure to reproduce the claimed magnitude, not a borderline threshold decision.
-
-**Falsification category for the submission:** “The result does not hold under the paper's own setup.” The correctness and memory findings are separate confirmed results, not part of the falsified magnitude claim.
-The headline timings are also tightly repeatable: the primary run's min–max spread is approximately
-0.2–0.3% for each arm, and an independent earlier replicate gave a headline result within 1%.
-
-The reproduction supports the other tested claims:
-
-- ✅ **Direction:** FlashAssign is much faster than standard assignment.
-- ✅ **Exactness:** it matched an independent fp32 argmin reference on **100% of checked
-  assignments**, with zero tolerance violations.
-- ✅ **Memory:** at the headline shape, peak allocation was **0.30 GB with FlashAssign versus
-  64.29 GB with standard assignment**.
+## 2. Reproduction results
 
 ### Headline result
 
-`B=1, N=1,048,576, K=8192, d=128, fp16, NVIDIA H200, CUDA 12.8`
+One batch of 1,048,576 points, 8,192 centroids and 128 features, with FP16 inputs on an NVIDIA H200.
 
-| Result | Standard assignment | FlashAssign with the paper's proposed no-search settings | Speedup |
+| Configuration | Standard assignment | FlashAssign | Speedup |
 |---|---:|---:|---:|
-| **Paper** | 122.5 ms | 5.8 ms | **21.2×** |
-| **Our reproduction** | **67.38 ms** | **7.48 ms** | **9.01×** |
+| Published in Figure 4 | 122.5 ms | 5.8 ms | 21.2× |
+| Primary reproduction | 67.38 ms | 7.48 ms | 9.01× |
+| Supplemental search over 54 settings | 67.38 ms | 6.19 ms | 10.89× |
 
-“Paper's proposed no-search settings” means the authors' hardware- and shape-derived kernel
-configuration (`use_heuristic=True`), rather than an exhaustive configuration search. The technical
-term is explained in [Section 4](#4-what-figure-4-says-about-kernel-configuration).
+Speedups are shown as reported or recorded. Rounded latencies can yield slightly different ratios. The primary run used the authors’ hardware- and shape-derived settings (`use_heuristic=True`). The supplemental run changed only the kernel configuration selection. [Section 4](#4-what-figure-4-says-about-kernel-configuration) explains this choice.
+
+Across 20 timed repetitions, the primary run’s minimum and maximum latencies differed by about 0.2–0.3% for each implementation. [Section 5](#5-where-the-headline-discrepancy-comes-from) examines the larger differences between experiments.
 
 ### Primary results for all six Figure 4 shapes
 
@@ -76,7 +61,7 @@ divided by FlashAssign latency.
 | B=32 N=64K K=1K | 16.45 ms | 1.74 ms | **9.48×** | 18.3× |
 | B=32 N=64K K=4K | 62.45 ms | 7.52 ms | **8.31×** | 19.5× |
 
-**None of the six measured speedups reaches the paper's claimed range.**
+![Published and measured assignment speedups for six workloads](speedup_vs_paper.svg)
 
 ### Exactness and memory checks
 
@@ -172,7 +157,7 @@ explains the discrepancy.
 
 **The paper's proposed no-search path was the slower one in every primary-run shape.** Exhaustive
 retuning helped, but even the fastest supplemental results remain only **9.10–10.89×**, far below
-the claimed **17.5–21.2×**. Thus, retuning does not change the falsification verdict.
+the claimed **17.5–21.2×**.
 
 This also records a separate discrepancy with Figure 5's near-equality claim: on our six Figure 4
 shapes and CUDA 12.8 stack, exhaustive retuning beat the proposed no-search configuration by
@@ -183,7 +168,7 @@ shapes and CUDA 12.8 stack, exhaustive retuning beat the proposed no-search conf
 ## 5. Where the headline discrepancy comes from
 
 1. **The standard baseline accounts for most of the gap.** The authors' published Torch fallback
-   runs in **67.38 ms** in our measurement, approximately **45% faster** than the paper's
+   runs in **67.38 ms** in our measurement, approximately **45% lower in latency** than the paper's
    **122.5 ms**, on the same H200 SKU and CUDA 12.8.
 2. **FlashAssign is in the paper's vicinity after supplemental retuning.** The fastest measured
    FlashAssign result is **6.19 ms**, within about 7% of the paper's **5.8 ms**; the proposed
@@ -226,7 +211,7 @@ changes the result by only about 5% and does not explain the roughly twofold gap
 
 | Implementation | Outcome | Role |
 |---|---|---|
-| Authors' Torch materialize-and-argmin fallback | **Measured on all six shapes in all three full runs** | The successful, decisive standard baseline |
+| Authors' Torch materialize-and-argmin fallback | **Measured on all six shapes in all three full runs** | Reconstructed standard baseline |
 | FlashAssign with proposed no-search settings (`use_heuristic=True`) | **Measured on all six shapes in all three full runs** | Primary reproduction arm |
 | FlashAssign after exhaustive retuning (`use_heuristic=False`) | **Measured on all six CUDA 12.8 shapes** | Supplemental configuration check, not another baseline |
 | FAISS `GpuIndexFlatL2` | Attempted; **no timings** because the installed wheel lacked Hopper `sm_90` kernels | Failed optional library arm; errors preserved |
@@ -260,8 +245,12 @@ end-to-end reproduction of the paper's separate FAISS/cuML claims.
   the authors' local machine. Device-side CUDA timing excludes network and model-serving latency.
 - **Optional library baselines:** FAISS failed because its installed GPU wheel lacked Hopper
   `sm_90` kernels (CUDA error 209). cuVS failed to import because of an nvJitLink 12.9/12.8 symbol
-  mismatch. Neither is part of the decisive authors'-standard-versus-FlashAssign comparison; both
+  mismatch. Neither is part of the Figure 4 comparison; both
   errors are preserved in the results and log.
+
+### Conclusion
+
+FlashAssign reduced peak allocation and accelerated assignment across the tested workloads. Tuning substantially narrowed the kernel latency gap, while the reconstructed baseline remained much faster than the published timing. Reporting both absolute times alongside each speedup makes that distinction visible. A direct comparison with the original baseline code and timing boundaries would help identify the source of the remaining difference.
 
 ## 9. Reproduce
 
@@ -294,7 +283,7 @@ The full run takes approximately 15–20 minutes and uses your own Modal account
 
 ### Companion resources
 
-- **[Open the interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)** — the working direct app URL
+- **[Open the interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)**
 - [Explainer source](docs/index.html)
-- **[Dataset mirror — latest code, results, log, and report](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-repro)**
+- **[Dataset mirror — archived code, results, log, and report](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-repro)**
 - **[Agent traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace)** — two ML Intern sessions with raw exports and tool calls, plus a curated summary of the original session

@@ -1,37 +1,37 @@
-# Flash-KMeans · Benchmarking FlashAssign
+# Revisiting Flash-KMeans on NVIDIA H200
 
-[Technical report](REPORT.md) · [Interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/) · [Benchmark code](fig4_repro.py) · [Results](results.json)
+How much faster can k-means assign each point to its nearest centroid if it never writes the full distance table to GPU memory? I measured **7.73–9.48×** faster assignment across six workloads on an H200 with CUDA 12.8. [Figure 4 of Flash-KMeans](https://arxiv.org/html/2603.09229v2) reports **17.5–21.2×**.
 
-I wanted to see how much faster k-means assignment could get just by changing what it stores. I reran the assignment benchmark from [Flash-KMeans, Figure 4 (left)](https://arxiv.org/html/2603.09229v2) on an H200 with CUDA 12.8. The drop in memory use was huge, and every assignment I checked matched my FP32 reference. The speedup was smaller than I expected. I measured **7.73–9.48×** across six shapes, compared with **17.5–21.2×** in the paper.
+## Explore the study
 
-| Headline case | Standard assignment | FlashAssign |
-| --- | ---: | ---: |
-| Mean latency | 67.38 ms | 7.48 ms |
-| Peak GPU allocation | 64.29 GB | 0.30 GB |
+| Resource | What you’ll find |
+| --- | --- |
+| **[Interactive explainer](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)** | Race the two algorithms side by side, then [swap the baseline and kernel timings](https://anantpoddar1004.github.io/flash-kmeans-reproduction/#timings) to see why the speedup changes. |
+| **[Technical report](REPORT.md)** | Follow the investigation from the 21.2× published speedup to the 9.01× reproduction, including the 54-configuration search and limits of the comparison. |
+| **[Benchmark code](fig4_repro.py)** | Inspect the timing and correctness checks or [run the benchmark on an H200](REPORT.md#9-reproduce). |
+| **[Raw results](results.json)** | Check latency, peak GPU allocation and assignment accuracy for all six workloads under CUDA 12.8. Compare the [CUDA 13.2 run](results_cu132.json) and [replicate](results_cu132_replicate.json). |
 
-The result covers one batch of 1,048,576 points and 8,192 centroids, with 128 features and FP16 inputs. [Primary measurements](results.json)
+## Why the baseline matters
 
-## Why I like this paper
+For one batch of 1,048,576 points, 8,192 centroids and 128 features, I compared both sides of the speedup calculation.
 
-What I like about FlashAssign is how far a simple space-complexity idea goes on a GPU. If all you want is the nearest centroid, why save every distance? Keeping a running minimum saves space, and on a GPU it can also save time because there’s less data to move. That’s the part I think carries over to other problems.
+| H200 assignment benchmark | Standard | FlashAssign | Speedup |
+| --- | ---: | ---: | ---: |
+| Published in Figure 4 | 122.5 ms | 5.8 ms | 21.2× |
+| Reproduction with default settings | 67.38 ms | 7.48 ms | 9.01× |
+| After testing 54 kernel configurations | 67.38 ms | 6.19 ms | 10.89× |
+
+Tuning brought FlashAssign within **7%** of the published latency. The bigger difference was in standard assignment, which took **45% less time** in my benchmark. Even pairing my baseline with the paper’s 5.8 ms kernel time would give only **11.6×**. That calculation illustrates how the baseline affects the ratio.
+
+The original Figure 4 script was unavailable, so I reconstructed the baseline from the authors’ Torch fallback. The reason for the timing difference remains open. [Timing analysis](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Method and limitations](REPORT.md#8-method-deviations-and-limitations)
+
+## What changed in GPU memory?
+
+On the same workload, peak GPU allocation fell from **64.29 GB to 0.30 GB** with the default FlashAssign settings. FlashAssign matched the independent FP32 reference on every point checked across the six workloads. [Correctness and memory checks](REPORT.md#exactness-and-memory-checks)
 
 I built the explainer around the part I found least intuitive. Both paths do the same distance calculations. On one side, you watch the whole table fill up before `argmin` reads it back. On the other, you see each point’s best distance and centroid ID update as the scores come in.
 
 [![Preview of the interactive comparison: a full distance table versus a running nearest centroid](assets/flashassign-preview.svg)](https://anantpoddar1004.github.io/flash-kmeans-reproduction/)
-
-## Where the timings diverged
-
-The number that stood out to me was the baseline. I used the authors’ published Torch fallback and got **67.38 ms**, compared with **122.5 ms** in the paper. Even if I plug in the paper’s **5.8 ms** FlashAssign time, my baseline only gives **11.6×**. I got **9.01×** with the authors’ hardware-derived settings on CUDA 12.8 and **10.89×** after sweeping 54 configurations. FlashAssign itself reached **6.19 ms** in that sweep.
-
-Since I didn’t have the original Figure 4 script, I thought through a few implementation details that could explain the roughly **55 ms** baseline gap.
-
-- My score table is **16 GiB** in FP16. A full-size FP32 intermediate would be **32 GiB**, and even an extra copy at FP16 would move another table’s worth of data.
-- The same distance calculation can take a different amount of time depending on which matmul and `argmin` kernels run.
-- I timed warmed-up calls with point norms already computed. If the paper’s timing included setup, that could account for some of the gap.
-
-[Full timing breakdown](REPORT.md#5-where-the-headline-discrepancy-comes-from) · [Benchmark setup and limitations](REPORT.md#8-method-deviations-and-limitations)
-
-I built and debugged this benchmark with Hugging Face ML Intern for the Reproduce with ML Intern hackathon. [Experiment traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace) · [Run log](modal_run.log)
 
 ## Run the benchmark
 
@@ -44,3 +44,7 @@ modal run modal_app.py --smoke
 ```
 
 See the [full run instructions](REPORT.md#9-reproduce), [environment](ENVIRONMENT.md), and [log coverage](LOGS.md). The repo includes the primary CUDA 12.8 results and the [initial CUDA 13.2 run](results_cu132.json) and its [replicate](results_cu132_replicate.json).
+
+## Project background
+
+I built and debugged this benchmark with Hugging Face ML Intern for the Reproduce with ML Intern hackathon. [Experiment traces](https://huggingface.co/datasets/AnantPoddar1004/flash-kmeans-fig4-agent-trace) · [Run log](modal_run.log)
